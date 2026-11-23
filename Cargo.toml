@@ -2,10 +2,19 @@
 name = "carmenta"
 version = "0.1.0"
 edition = "2024"
-description = "Live Typst maths preview"
+description = "Markdown notes with live Typst maths"
 
 [dependencies]
+anyhow = "1"
+frizbee = "0.13"
 gpui-kit = "=0.10.0"
+lsp-types = "0.97"
+markdown = "1.0.0"
+reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.12" }
+typst = "0.15"
+typst-as-lib = { version = "0.18", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }
+typst-layout = "0.15"
+typst-svg = "0.15"
 
 [profile.dev]
 opt-level = 1
