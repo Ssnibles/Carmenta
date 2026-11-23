@@ -1,18 +1,45 @@
-mod app;
-mod math;
+//! Application entry point: the window, global keys and theme.
 
+mod completion;
+mod math;
+mod model;
+mod preview;
+mod runtime;
+mod view;
+mod vim;
+
+use std::sync::Arc;
+
+use gpui_kit::component::input::ShowCompletions;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
+use reqwest_client::ReqwestClient;
 
-use crate::app::AppView;
+use crate::runtime::AppView;
+
+actions!(carmenta, [ToggleVimMode, VimVisualBlock]);
 
 fn main() {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
+        // GPUI's default client refuses every request. Remote images need a
+        // real one, and the fixture uses them.
+        .with_http_client(Arc::new(ReqwestClient::new()))
         .run(|cx| {
             gpui_kit::init(cx);
+            // The editor has no default key for this action.
+            cx.bind_keys([
+                KeyBinding::new("ctrl-space", ShowCompletions, Some("Input")),
+                KeyBinding::new("ctrl-alt-v", ToggleVimMode, None),
+                // The editor binds ctrl-v to paste. This later binding wins; the
+                // handler falls back to a paste outside normal and visual modes.
+                KeyBinding::new("ctrl-v", VimVisualBlock, Some("Input")),
+            ]);
             install_theme(cx);
+            install_scrollbars(cx);
 
+            // The minimum keeps both panes usable; each pane also has its own
+            // minimum width inside the split.
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(80.), px(80.)),
@@ -34,13 +61,46 @@ fn main() {
         });
 }
 
+/// A scrollbar with no track and a round thumb, for both panes.
+///
+/// The component theme projects its own square radius into the Base layer, so
+/// this runs after the theme and replaces the projected scrollbar styles.
+fn install_scrollbars(cx: &mut App) {
+    use gpui_kit::base::{ScrollbarStyles, Theme as BaseTheme};
+
+    // Read the colours from the component theme before mutating the Base
+    // theme; they are two separate globals.
+    let colours = Theme::global(cx);
+    let thumb = colours.colors.scrollbar_thumb;
+    let thumb_hover = colours.colors.scrollbar_thumb_hover;
+
+    let base = BaseTheme::global_mut(cx);
+    base.scrollbar = base.scrollbar.clone().with_styles(
+        ScrollbarStyles::default()
+            // Transparent in every state removes the track completely.
+            .track(|style| style.bg(transparent_black()))
+            .track_hover(|style| style.bg(transparent_black()))
+            .track_active(|style| style.bg(transparent_black()))
+            // A huge radius is clamped to half the thumb, giving a pill.
+            .thumb(|style| style.bg(thumb).radius(px(9999.)))
+            .thumb_hover(|style| style.bg(thumb_hover).radius(px(9999.)))
+            .thumb_active(|style| style.bg(thumb_hover).radius(px(9999.))),
+    );
+}
+
 /// A flat, dark palette with square corners, close to Zed's editor chrome.
+///
+/// The app is a single fixed theme. Components read these tokens and the Base
+/// layer's projection, so changing a colour here reaches the whole window.
 fn install_theme(cx: &mut App) {
+    // Set the mode first; switching mode can reload a registered theme.
     Theme::update(cx, |theme| {
         theme.mode = ThemeMode::Dark;
     });
 
     Theme::update(cx, |theme| {
+        // Square corners are part of the look. Radius-full elements opt in
+        // explicitly where a pill is wanted (scrollbar, resize handle).
         theme.radius = px(0.);
         theme.radius_lg = px(0.);
         theme.window_radius = px(0.);
