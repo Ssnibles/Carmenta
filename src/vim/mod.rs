@@ -4,9 +4,21 @@
 //! and line motion, insert mode, visual and visual-line selection, yank,
 //! delete, change, paste and undo. It deliberately stops at the everyday
 //! subset; there is no ex command line, macros or registers.
+//!
+//! Text geometry lives in `motion`, selection ranges in `visual`, and this
+//! module owns the modes and key dispatch.
+
+mod motion;
+mod visual;
 
 use gpui_kit::component::input::{EditorState, Redo, RopeExt, Undo};
 use gpui_kit::*;
+
+use self::motion::{
+    after_char, last_line_start, line_end, line_end_with_newline, line_range, line_start,
+    motion_target, next_char, offset_at_line_col, prev_char,
+};
+use self::visual::{replace_ranges, set_ranges, visual_ranges};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -138,7 +150,7 @@ impl Vim {
                     } else {
                         0
                     };
-                    self.move_to_offset(editor, offset, window, cx);
+                    set_cursor(editor, offset, window, cx);
                 }
                 _ => {}
             }
@@ -174,7 +186,7 @@ impl Vim {
                 } else {
                     last_line_start(&source)
                 };
-                self.move_to_offset(editor, end, window, cx);
+                set_cursor(editor, end, window, cx);
             }
             "i" => self.mode = Mode::Insert,
             "a" => {
@@ -265,7 +277,7 @@ impl Vim {
             }
             "G" => {
                 let source = source(editor, cx);
-                self.move_to_offset(editor, last_line_start(&source), window, cx);
+                set_cursor(editor, last_line_start(&source), window, cx);
                 self.head = editor.read(cx).cursor();
                 self.refresh_visual(editor, window, cx);
             }
@@ -284,7 +296,7 @@ impl Vim {
             }
             _ => {
                 if self.pending.take() == Some('g') && key == "g" {
-                    self.move_to_offset(editor, 0, window, cx);
+                    set_cursor(editor, 0, window, cx);
                     self.head = editor.read(cx).cursor();
                     self.refresh_visual(editor, window, cx);
                 }
@@ -305,7 +317,7 @@ impl Vim {
         for _ in 0..count.max(1) {
             cursor = motion_target(&source, cursor, key);
         }
-        self.move_to_offset(editor, cursor, window, cx);
+        set_cursor(editor, cursor, window, cx);
     }
 
     fn push_digit(&mut self, digit: usize) {
@@ -317,26 +329,7 @@ impl Vim {
         self.count.take().unwrap_or(1).max(1)
     }
 
-    fn move_to_offset(
-        &mut self,
-        editor: &Entity<EditorState>,
-        offset: usize,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        set_cursor(editor, offset, window, cx);
-    }
-
-    pub(crate) fn enter_block(
-        &mut self,
-        editor: &Entity<EditorState>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.enter_visual(Mode::VisualBlock, editor, window, cx);
-    }
-
-    fn enter_visual(
+    pub(crate) fn enter_visual(
         &mut self,
         mode: Mode,
         editor: &Entity<EditorState>,
@@ -708,399 +701,9 @@ fn redo(window: &mut Window, cx: &mut App) {
     window.dispatch_action(Box::new(Redo), cx);
 }
 
-fn line_start(source: &str, offset: usize) -> usize {
-    source[..offset.min(source.len())]
-        .rfind('\n')
-        .map_or(0, |index| index + 1)
-}
-
-fn line_end(source: &str, offset: usize) -> usize {
-    let start = line_start(source, offset);
-    source[start..]
-        .find('\n')
-        .map_or(source.len(), |index| start + index)
-}
-
-fn line_end_with_newline(source: &str, offset: usize) -> usize {
-    (line_end(source, offset) + 1).min(source.len())
-}
-
-fn line_range(source: &str, offset: usize, count: usize) -> std::ops::Range<usize> {
-    let start = line_start(source, offset);
-    let mut end = offset;
-    for _ in 0..count.max(1) {
-        let next = line_end_with_newline(source, end);
-        if next <= end && next >= source.len() {
-            break;
-        }
-        end = next;
-        if end >= source.len() {
-            break;
-        }
-    }
-    start..end
-}
-
-fn motion_target(source: &str, cursor: usize, key: &str) -> usize {
-    match key {
-        "h" => prev_char(source, cursor).unwrap_or(cursor),
-        "l" => next_char(source, cursor)
-            .filter(|offset| !source[*offset..].starts_with('\n'))
-            .unwrap_or(cursor),
-        "j" | "k" => {
-            let (line, column) = line_col(source, cursor);
-            let line = if key == "j" {
-                line + 1
-            } else {
-                line.saturating_sub(1)
-            };
-            offset_at_line_col(source, line, column).unwrap_or(cursor)
-        }
-        "0" => line_start(source, cursor),
-        "^" => first_non_blank(source, cursor),
-        "$" => last_char_in_line(source, cursor),
-        "w" => next_word(source, cursor),
-        "e" => next_word_end(source, cursor),
-        "b" => previous_word(source, cursor),
-        "G" => last_line_start(source),
-        _ => cursor,
-    }
-}
-
-fn first_non_blank(source: &str, offset: usize) -> usize {
-    let start = line_start(source, offset);
-    let end = line_end(source, offset);
-    source[start..end]
-        .char_indices()
-        .find(|(_, ch)| !ch.is_whitespace())
-        .map_or(start, |(index, _)| start + index)
-}
-
-fn after_char(source: &str, offset: usize) -> usize {
-    next_char(source, offset)
-        .filter(|end| !source[*end..].starts_with('\n'))
-        .unwrap_or_else(|| offset + source[offset..].chars().next().map_or(0, char::len_utf8))
-}
-
-fn next_word_end(source: &str, offset: usize) -> usize {
-    let len = source.len();
-    if offset >= len {
-        return len;
-    }
-
-    let mut chars = source[offset..].char_indices().peekable();
-    let Some(&(_, first)) = chars.peek() else {
-        return len;
-    };
-
-    let mut end = offset;
-    if !first.is_whitespace() {
-        let word_class = class(first);
-        for (index, ch) in chars {
-            if class(ch) == word_class {
-                end = offset + index;
-            } else {
-                break;
-            }
-        }
-        return end;
-    }
-
-    while let Some(&(_, ch)) = chars.peek() {
-        if !ch.is_whitespace() {
-            break;
-        }
-        chars.next();
-    }
-    if let Some(&(_, ch)) = chars.peek() {
-        let word_class = class(ch);
-        for (index, ch) in chars {
-            if class(ch) == word_class {
-                end = offset + index;
-            } else {
-                break;
-            }
-        }
-    }
-    end
-}
-
-fn last_char_in_line(source: &str, offset: usize) -> usize {
-    let start = line_start(source, offset);
-    let end = line_end(source, offset);
-    source[start..end]
-        .char_indices()
-        .last()
-        .map_or(start, |(index, _)| start + index)
-}
-
-fn last_line_start(source: &str) -> usize {
-    source.rfind('\n').map_or(0, |index| index + 1)
-}
-
-fn prev_char(source: &str, offset: usize) -> Option<usize> {
-    source[..offset.min(source.len())]
-        .char_indices()
-        .last()
-        .map(|(index, _)| index)
-}
-
-fn next_char(source: &str, offset: usize) -> Option<usize> {
-    source[offset.min(source.len())..]
-        .chars()
-        .next()
-        .map(|ch| offset + ch.len_utf8())
-}
-
-fn line_col(source: &str, offset: usize) -> (usize, usize) {
-    let start = line_start(source, offset);
-    (
-        source[..start]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
-            .count(),
-        source[start..offset.min(source.len())].chars().count(),
-    )
-}
-
-fn offset_at_line_col(source: &str, line: usize, column: usize) -> Option<usize> {
-    let mut start = 0;
-    for _ in 0..line {
-        let newline = source[start..].find('\n')?;
-        start += newline + 1;
-    }
-    let end = line_end(source, start);
-    Some(
-        source[start..end]
-            .char_indices()
-            .nth(column)
-            .map_or(end, |(index, _)| start + index),
-    )
-}
-
-fn next_word(source: &str, offset: usize) -> usize {
-    let len = source.len();
-    if offset >= len {
-        return len;
-    }
-
-    let mut chars = source[offset..].char_indices().peekable();
-    while let Some((_, ch)) = chars.peek() {
-        if ch.is_whitespace() {
-            break;
-        }
-        chars.next();
-    }
-    while let Some((_, ch)) = chars.peek() {
-        if !ch.is_whitespace() {
-            break;
-        }
-        chars.next();
-    }
-
-    offset + chars.peek().map_or(len - offset, |(index, _)| *index)
-}
-
-fn previous_word(source: &str, offset: usize) -> usize {
-    let mut offset = offset.min(source.len());
-    while let Some((index, ch)) = source[..offset].char_indices().last() {
-        if !ch.is_whitespace() {
-            break;
-        }
-        offset = index;
-    }
-    let Some((index, ch)) = source[..offset].char_indices().last() else {
-        return 0;
-    };
-    let word_class = class(ch);
-    let mut start = index;
-    for (index, ch) in source[..offset].char_indices().rev() {
-        if class(ch) != word_class {
-            break;
-        }
-        start = index;
-    }
-    start
-}
-
-fn class(ch: char) -> u8 {
-    if ch.is_whitespace() {
-        0
-    } else if ch.is_alphanumeric() || ch == '_' {
-        1
-    } else {
-        2
-    }
-}
-
-fn visual_ranges(
-    source: &str,
-    anchor: usize,
-    head: usize,
-    mode: Mode,
-) -> Vec<std::ops::Range<usize>> {
-    match mode {
-        Mode::Visual => {
-            let (start, end) = if anchor <= head {
-                (anchor, head)
-            } else {
-                (head, anchor)
-            };
-            std::iter::once(start..end).collect()
-        }
-        Mode::VisualLine => {
-            let (anchor_line, _) = line_col(source, anchor);
-            let (head_line, _) = line_col(source, head);
-            let (first, last) = if anchor_line <= head_line {
-                (anchor_line, head_line)
-            } else {
-                (head_line, anchor_line)
-            };
-            (first..=last)
-                .filter_map(|line| {
-                    let start = line_start_at(source, line)?;
-                    Some(start..line_end(source, start))
-                })
-                .collect()
-        }
-        Mode::VisualBlock => {
-            let (anchor_line, anchor_col) = line_col(source, anchor);
-            let (head_line, head_col) = line_col(source, head);
-            let (first, last) = if anchor_line <= head_line {
-                (anchor_line, head_line)
-            } else {
-                (head_line, anchor_line)
-            };
-            let (left, right) = if anchor_col <= head_col {
-                (anchor_col, head_col)
-            } else {
-                (head_col, anchor_col)
-            };
-
-            (first..=last)
-                .filter_map(|line| {
-                    let start = line_start_at(source, line)?;
-                    let end = line_end(source, start);
-                    let from = offset_at_line_col(source, line, left)
-                        .unwrap_or(end)
-                        .min(end);
-                    let to = offset_at_line_col(source, line, right + 1)
-                        .unwrap_or(end)
-                        .min(end);
-                    (from < to).then_some(from..to)
-                })
-                .collect()
-        }
-        Mode::Normal | Mode::Insert => Vec::new(),
-    }
-}
-
-fn line_start_at(source: &str, line: usize) -> Option<usize> {
-    let mut start = 0;
-    for _ in 0..line {
-        start += source[start..].find('\n')? + 1;
-    }
-    Some(start)
-}
-
-fn set_ranges(
-    editor: &Entity<EditorState>,
-    mut ranges: Vec<std::ops::Range<usize>>,
-    head: usize,
-    mode: Mode,
-    _window: &mut Window,
-    cx: &mut App,
-) {
-    if ranges.is_empty() {
-        return;
-    }
-
-    // The active selection is the row or character under the caret. Making it
-    // first keeps the caret on the side the user is moving, and fixed V and
-    // ctrl-v jumping to the end of the range when they started.
-    let active = ranges
-        .iter()
-        .position(|range| range.start <= head && head <= range.end)
-        .unwrap_or(0);
-    let active = ranges.remove(active);
-    let cursor_at_start = mode == Mode::VisualLine || head <= active.start;
-
-    editor.update(cx, |state, cx| {
-        state.set_selected_range_with_direction(active, cursor_at_start, cx);
-        for range in ranges {
-            state.add_selection(range, cx);
-        }
-    });
-}
-
-fn replace_ranges(
-    editor: &Entity<EditorState>,
-    ranges: Vec<std::ops::Range<usize>>,
-    text: &str,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(first) = ranges.first().cloned() else {
-        return;
-    };
-    editor.update(cx, |state, cx| {
-        state.set_selected_range(first, cx);
-        for range in ranges.iter().skip(1) {
-            state.add_selection(range.clone(), cx);
-        }
-        state.replace(text, window, cx);
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[::core::prelude::v1::test]
-    fn line_and_column_helpers_round_trip() {
-        let source = "abc\ndef\nghi";
-        assert_eq!(line_col(source, 5), (1, 1));
-        assert_eq!(offset_at_line_col(source, 1, 1), Some(5));
-        assert_eq!(line_start(source, 5), 4);
-        assert_eq!(line_end(source, 5), 7);
-        assert_eq!(last_char_in_line(source, 5), 6);
-    }
-
-    #[::core::prelude::v1::test]
-    fn word_motions_land_on_word_starts() {
-        assert_eq!(next_word("hello world", 0), 6);
-        assert_eq!(previous_word("hello world", 6), 0);
-        assert_eq!(next_word("one  two", 0), 5);
-        assert_eq!(next_word_end("hello world", 0), 4);
-        assert_eq!(after_char("hello", 4), 5);
-    }
-
-    #[::core::prelude::v1::test]
-    fn counts_repeat_motions_and_line_ranges() {
-        let source = "a\nb\nc\nd";
-        let mut offset = 0;
-        for _ in 0..3 {
-            offset = motion_target(source, offset, "j");
-        }
-        assert_eq!(offset, 6);
-        assert_eq!(line_range("a\nb\nc\n", 0, 2), 0..4);
-    }
-
-    #[::core::prelude::v1::test]
-    fn visual_line_selects_each_line() {
-        assert_eq!(
-            visual_ranges("abc\ndef\n", 0, 6, Mode::VisualLine),
-            vec![0..3, 4..7]
-        );
-    }
-
-    #[::core::prelude::v1::test]
-    fn visual_block_selects_the_same_columns() {
-        assert_eq!(
-            visual_ranges("abc\ndef\n", 0, 6, Mode::VisualBlock),
-            vec![0..3, 4..7]
-        );
-    }
 
     #[::core::prelude::v1::test]
     fn mode_labels_are_stable() {

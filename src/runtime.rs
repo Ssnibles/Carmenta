@@ -211,7 +211,8 @@ impl AppView {
 
     pub(crate) fn vim_visual_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.model.vim_enabled() && self.vim.mode != Mode::Insert {
-            self.vim.enter_block(&self.editor, window, cx);
+            self.vim
+                .enter_visual(Mode::VisualBlock, &self.editor, window, cx);
             cx.notify();
             return;
         }
