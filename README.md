@@ -115,7 +115,8 @@ borrowing the editor during an update.
 | `src/math/plugin.rs` | Markdown block and inline maths rendering | you change how formulas are drawn |
 | `src/completion.rs` | completion source, context detection and frizbee matching | you change when or how completion works |
 | `src/completion/data.rs` | static `#` commands and Markdown snippets | you add a command or Markdown snippet |
-| `tests/fixtures/preview.md` | default document and parser fixture | you want the app to open a different document or add test cases |
+| `src/welcome.md` | the document the app opens | you want a different startup document |
+| `tests/fixtures/preview.md` | parser and completion fixture | you add test cases |
 | `shell.nix` | development shell with the runtime libraries | the Linux dependency set changes |
 | `Cargo.toml` | dependencies and build profiles | you add a library or change release settings |
 
@@ -282,7 +283,8 @@ after the theme. The divider indicator and error card colours are local to
 | change the status bar | `src/view.rs`, `status_bar` |
 | change the split, pane limits or initial sizes | `src/view.rs`, `PANE_*` and the `resizable_panel` calls |
 | change the theme or scrollbar look | `src/main.rs`, `install_theme` and `install_scrollbars` |
-| change the default document or test coverage | `tests/fixtures/preview.md` |
+| change the startup document | `src/welcome.md` |
+| change test coverage | `tests/fixtures/preview.md` |
 | change the window or add a global key binding | `src/main.rs` |
 
 ### Add a completion entry
@@ -377,8 +379,9 @@ Tests live next to the code:
 - `vim::motion::tests`: line, word and column helpers
 - `vim::visual::tests`: selection ranges
 
-The fixture is used by the app and by the parser and completion tests. If you
-add or remove maths in `tests/fixtures/preview.md`, update the count in
+The fixture is used by the parser and completion tests. The app opens
+`src/welcome.md` instead, so the two can diverge. If you add or remove maths in
+`tests/fixtures/preview.md`, update the count in
 `math::extract::tests::parses_the_preview_fixture`.
 
 UI behaviour is not covered by automated tests. Run the app after changing
@@ -417,6 +420,6 @@ layout, scrolling, completion or reveal behaviour.
   with a round indicator on hover, and the indicator does not change shape
   while dragging.
 - `ctrl-alt-v`, or the checkbox in the status bar, toggles Vim mode.
-- The fixture starts with headings and formatting, then lists, callouts, links,
-  images, Typst maths and code. It is the quickest way to check a new parser or
-  rendering change.
+- The startup document starts with headings and formatting, then lists,
+  callouts, links, images, Typst maths and code. It is the quickest way to check
+  a new parser or rendering change.

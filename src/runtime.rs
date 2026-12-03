@@ -24,7 +24,7 @@ use crate::preview::Preview;
 use crate::view;
 use crate::vim::{Mode, Vim};
 
-const DEFAULT_SOURCE: &str = include_str!("../tests/fixtures/preview.md");
+const DEFAULT_SOURCE: &str = include_str!("welcome.md");
 
 /// Wait for typing to settle before starting compilation.
 const DEBOUNCE: Duration = Duration::from_millis(120);
