@@ -19,7 +19,7 @@ use gpui_kit::*;
 
 use crate::completion::TypstCompletion;
 use crate::math;
-use crate::model::{Effect, Model, Msg, Pane};
+use crate::model::{Effect, Model, Msg, Pane, Scroll};
 use crate::preview::Preview;
 use crate::view;
 use crate::vim::{Mode, Vim};
@@ -267,13 +267,12 @@ impl AppView {
     /// reveals its line; a stationary caret is a scroll and follows the
     /// proportional sync.
     fn on_editor_notify(&mut self, cx: &mut Context<Self>) {
-        let (cursor, selecting, editor_offset, editor_max) = {
+        let (cursor, selecting, editor) = {
             let editor = self.editor.read(cx);
             (
                 editor.cursor(),
                 !editor.selected_range().is_empty(),
-                f32::from(-editor.scroll_offset().y),
-                f32::from(editor_max_scroll(editor)),
+                editor_scroll(editor),
             )
         };
 
@@ -282,14 +281,13 @@ impl AppView {
             return;
         }
 
-        let scroll = self.preview.scroll(cx);
+        let preview = self.preview.scroll(cx);
         self.dispatch(
             Msg::Scrolled {
                 source: Pane::Editor,
-                editor_offset,
-                editor_max,
-                preview_offset: scroll.offset,
-                preview_max: scroll.max,
+                editor,
+                preview,
+                at: Instant::now(),
             },
             cx,
         );
@@ -298,25 +296,25 @@ impl AppView {
     /// Both wheel scrolling and scrollbar dragging arrive here. The snapshot
     /// carries both panes' offsets so the model can decide without GPUI.
     fn on_preview_scroll(&mut self, cx: &mut Context<Self>) {
-        let (editor_offset, editor_max) = {
-            let editor = self.editor.read(cx);
-            (
-                f32::from(-editor.scroll_offset().y),
-                f32::from(editor_max_scroll(editor)),
-            )
-        };
-        let scroll = self.preview.scroll(cx);
+        let editor = editor_scroll(self.editor.read(cx));
+        let preview = self.preview.scroll(cx);
 
         self.dispatch(
             Msg::Scrolled {
                 source: Pane::Preview,
-                editor_offset,
-                editor_max,
-                preview_offset: scroll.offset,
-                preview_max: scroll.max,
+                editor,
+                preview,
+                at: Instant::now(),
             },
             cx,
         );
+    }
+}
+
+fn editor_scroll(editor: &EditorState) -> Scroll {
+    Scroll {
+        offset: f32::from(-editor.scroll_offset().y),
+        max: f32::from(editor_max_scroll(editor)),
     }
 }
 

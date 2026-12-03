@@ -15,11 +15,27 @@ use crate::math::{self, MathCache, MathResult, Request};
 /// The caret reveal already positions the preview during this window.
 const EDIT_GRACE: Duration = Duration::from_millis(200);
 
+/// Offsets and extents closer than this count as unchanged.
+const SCROLL_EPSILON: f32 = 1.;
+
+/// A scroll extent smaller than this has not been measured yet.
+const UNMEASURED_EXTENT: f32 = 0.5;
+
+/// How far an applied editor offset may land from the requested one.
+const PENDING_TOLERANCE: f32 = 2.;
+
 /// Which pane produced a scroll message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
     Editor,
     Preview,
+}
+
+/// One pane's scroll position and extent, in logical pixels from the top.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scroll {
+    pub offset: f32,
+    pub max: f32,
 }
 
 /// Events the view sends to the model.
@@ -33,14 +49,13 @@ pub enum Msg {
     /// The caret moved without an edit. `selecting` suppresses reveals while
     /// a range is being dragged.
     CursorMoved { cursor: usize, selecting: bool },
-    /// A pane scrolled. The snapshot lets the model decide without reading
-    /// GPUI entities itself.
+    /// A pane scrolled. The snapshots and timestamp let the model decide
+    /// without reading GPUI entities or the clock itself.
     Scrolled {
         source: Pane,
-        editor_offset: f32,
-        editor_max: f32,
-        preview_offset: f32,
-        preview_max: f32,
+        editor: Scroll,
+        preview: Scroll,
+        at: Instant,
     },
     /// A background Typst compile finished. Stale generations are dropped.
     MathsCompiled {
@@ -90,12 +105,18 @@ pub struct Model {
     /// results can be ignored.
     generation: u64,
     last_edit: Option<Instant>,
-    last_editor_scroll: f32,
-    last_preview_scroll: f32,
-    last_preview_extent: f32,
+    scroll: ScrollSync,
+}
+
+/// Scroll bookkeeping for the proportional sync.
+#[derive(Default)]
+struct ScrollSync {
+    editor: f32,
+    preview: f32,
+    preview_extent: f32,
     /// An editor offset requested by a preview scroll. The editor applies it
     /// after a layout, so the next notification is not a user scroll.
-    pending_editor_scroll: Option<f32>,
+    pending_editor: Option<f32>,
 }
 
 impl Model {
@@ -129,17 +150,10 @@ impl Model {
             Msg::CursorMoved { cursor, selecting } => self.cursor_moved(cursor, selecting),
             Msg::Scrolled {
                 source,
-                editor_offset,
-                editor_max,
-                preview_offset,
-                preview_max,
-            } => self.scrolled(
-                source,
-                editor_offset,
-                editor_max,
-                preview_offset,
-                preview_max,
-            ),
+                editor,
+                preview,
+                at,
+            } => self.scrolled(source, editor, preview, at),
             Msg::MathsCompiled {
                 generation,
                 results,
@@ -247,76 +261,85 @@ impl Model {
     fn scrolled(
         &mut self,
         source: Pane,
-        editor_offset: f32,
-        editor_max: f32,
-        preview_offset: f32,
-        preview_max: f32,
+        editor: Scroll,
+        preview: Scroll,
+        at: Instant,
     ) -> Vec<Effect> {
         // A preview scroll sets the editor's offset, which lands after a
         // layout. The first editor notification arrives before that, so ignore
         // it until the requested offset is actually in effect.
         if source == Pane::Editor
-            && let Some(pending) = self.pending_editor_scroll
+            && let Some(pending) = self.scroll.pending_editor
         {
-            let changed = (editor_offset - self.last_editor_scroll).abs() > 1.;
-            self.last_preview_scroll = preview_offset;
-            self.last_preview_extent = preview_max;
+            let changed = (editor.offset - self.scroll.editor).abs() > SCROLL_EPSILON;
+            self.scroll.preview = preview.offset;
+            self.scroll.preview_extent = preview.max;
 
-            if !changed && (editor_offset - pending).abs() > 2. {
-                self.last_editor_scroll = editor_offset;
+            if !changed && (editor.offset - pending).abs() > PENDING_TOLERANCE {
+                self.scroll.editor = editor.offset;
                 return Vec::new();
             }
 
-            self.pending_editor_scroll = None;
-            self.last_editor_scroll = editor_offset;
+            self.scroll.pending_editor = None;
+            self.scroll.editor = editor.offset;
 
-            if editor_max <= 1. || preview_max <= 1. {
+            let Some(target) = target(editor.offset, editor.max, preview.max) else {
                 return Vec::new();
-            }
-
-            let target = preview_max * (editor_offset / editor_max).clamp(0., 1.);
-            self.last_preview_scroll = target;
+            };
+            self.scroll.preview = target;
             return vec![Effect::SetPreviewOffset(target)];
         }
 
         // Typing can move the editor to reveal the caret. The caret reveal
         // handles the preview; proportional sync must not drag it along.
-        if source == Pane::Editor && self.last_edit.is_some_and(|at| at.elapsed() < EDIT_GRACE) {
-            self.last_editor_scroll = editor_offset;
-            self.last_preview_scroll = preview_offset;
-            self.last_preview_extent = preview_max;
+        if source == Pane::Editor
+            && self
+                .last_edit
+                .is_some_and(|edit| at.saturating_duration_since(edit) < EDIT_GRACE)
+        {
+            self.scroll.editor = editor.offset;
+            self.scroll.preview = preview.offset;
+            self.scroll.preview_extent = preview.max;
             return Vec::new();
         }
 
-        let editor_changed = (editor_offset - self.last_editor_scroll).abs() > 1.;
-        let preview_changed = (preview_offset - self.last_preview_scroll).abs() > 1.;
+        let editor_changed = (editor.offset - self.scroll.editor).abs() > SCROLL_EPSILON;
+        let preview_changed = (preview.offset - self.scroll.preview).abs() > SCROLL_EPSILON;
         // A reflow moves the preview without the user scrolling. Only a change
         // in extent can tell the two apart.
-        let preview_reflowed =
-            self.last_preview_extent > 0.5 && (preview_max - self.last_preview_extent).abs() > 1.;
+        let preview_reflowed = self.scroll.preview_extent > UNMEASURED_EXTENT
+            && (preview.max - self.scroll.preview_extent).abs() > SCROLL_EPSILON;
 
-        self.last_editor_scroll = editor_offset;
-        self.last_preview_scroll = preview_offset;
-        self.last_preview_extent = preview_max;
-
-        if editor_max <= 1. || preview_max <= 1. {
-            return Vec::new();
-        }
+        self.scroll.editor = editor.offset;
+        self.scroll.preview = preview.offset;
+        self.scroll.preview_extent = preview.max;
 
         match source {
             Pane::Editor if editor_changed => {
-                let target = preview_max * (editor_offset / editor_max).clamp(0., 1.);
-                self.last_preview_scroll = target;
+                let Some(target) = target(editor.offset, editor.max, preview.max) else {
+                    return Vec::new();
+                };
+                self.scroll.preview = target;
                 vec![Effect::SetPreviewOffset(target)]
             }
             Pane::Preview if preview_changed && !preview_reflowed => {
-                let target = editor_max * (preview_offset / preview_max).clamp(0., 1.);
-                self.pending_editor_scroll = Some(target);
+                let Some(target) = target(preview.offset, preview.max, editor.max) else {
+                    return Vec::new();
+                };
+                self.scroll.pending_editor = Some(target);
                 vec![Effect::SetEditorOffset(target)]
             }
             _ => Vec::new(),
         }
     }
+}
+
+/// Progress in one pane as an offset in the other, when both have a range.
+fn target(offset: f32, from_max: f32, to_max: f32) -> Option<f32> {
+    if from_max <= SCROLL_EPSILON || to_max <= SCROLL_EPSILON {
+        return None;
+    }
+    Some(to_max * (offset / from_max).clamp(0., 1.))
 }
 
 fn errors_for(cache: &MathCache, requests: &[Request]) -> Vec<String> {
@@ -349,6 +372,21 @@ mod tests {
             cursor: 0,
             at: Instant::now(),
         })
+    }
+
+    fn scroll(source: Pane, editor: (f32, f32), preview: (f32, f32), at: Instant) -> Msg {
+        Msg::Scrolled {
+            source,
+            editor: Scroll {
+                offset: editor.0,
+                max: editor.1,
+            },
+            preview: Scroll {
+                offset: preview.0,
+                max: preview.1,
+            },
+            at,
+        }
     }
 
     #[::core::prelude::v1::test]
@@ -400,18 +438,67 @@ mod tests {
     #[::core::prelude::v1::test]
     fn preview_scroll_moves_the_editor_to_the_same_fraction() {
         let mut model = Model::default();
-        let effects = model.update(Msg::Scrolled {
-            source: Pane::Preview,
-            editor_offset: 0.,
-            editor_max: 100.,
-            preview_offset: 50.,
-            preview_max: 100.,
-        });
+        let effects = model.update(scroll(
+            Pane::Preview,
+            (0., 100.),
+            (50., 100.),
+            Instant::now(),
+        ));
 
         assert!(
             effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::SetEditorOffset(target) if (*target - 50.).abs() < 0.01))
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn editor_scroll_during_the_edit_grace_is_ignored() {
+        let mut model = Model::default();
+        let now = Instant::now();
+        model.update(Msg::Edited {
+            source: "Text".to_owned(),
+            cursor: 0,
+            at: now,
+        });
+
+        let during = model.update(scroll(
+            Pane::Editor,
+            (0., 100.),
+            (0., 100.),
+            now + EDIT_GRACE / 2,
+        ));
+        assert!(during.is_empty());
+
+        let after = model.update(scroll(
+            Pane::Editor,
+            (50., 100.),
+            (0., 100.),
+            now + EDIT_GRACE * 2,
+        ));
+        assert!(
+            after
+                .iter()
+                .any(|effect| matches!(effect, Effect::SetPreviewOffset(target) if (*target - 50.).abs() < 0.01))
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_first_editor_notification_after_a_preview_scroll_is_ignored() {
+        let mut model = Model::default();
+        let now = Instant::now();
+        model.update(scroll(Pane::Preview, (0., 100.), (50., 100.), now));
+
+        // The requested offset has not been applied yet, so the editor still
+        // reports its old position.
+        let early = model.update(scroll(Pane::Editor, (0., 100.), (50., 100.), now));
+        assert!(early.is_empty());
+
+        let applied = model.update(scroll(Pane::Editor, (50., 100.), (50., 100.), now));
+        assert!(
+            applied
+                .iter()
+                .any(|effect| matches!(effect, Effect::SetPreviewOffset(target) if (*target - 50.).abs() < 0.01))
         );
     }
 }

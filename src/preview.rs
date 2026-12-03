@@ -9,12 +9,7 @@ use std::ops::Range;
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::*;
 
-/// A pane's scroll position, in logical pixels from the top.
-#[derive(Clone, Copy, Default)]
-pub struct Scroll {
-    pub offset: f32,
-    pub max: f32,
-}
+use crate::model::Scroll;
 
 /// The rendered Markdown pane.
 pub struct Preview {
