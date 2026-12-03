@@ -22,10 +22,7 @@ use crate::runtime::AppView;
 use crate::vim::Mode;
 use crate::{ToggleVimMode, VimVisualBlock};
 
-// Surfaces stay local to the window chrome, separate from the semantic theme
-// tokens the components use.
-const EDITOR_BACKGROUND: u32 = 0x1e1e1e;
-const PANEL_BACKGROUND: u32 = 0x181818;
+// The error card is the only surface without a theme token.
 const ERROR_BACKGROUND: u32 = 0x2a1215;
 const ERROR_FOREGROUND: u32 = 0xf48771;
 const ERROR_BORDER: u32 = 0x5a2a2e;
@@ -232,7 +229,7 @@ impl Render for AppView {
                     .flex_shrink_0()
                     .items_center()
                     .px_3()
-                    .bg(rgb(PANEL_BACKGROUND))
+                    .bg(theme.sidebar)
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
@@ -254,7 +251,7 @@ impl Render for AppView {
                                     div()
                                         .id("editor-pane")
                                         .size_full()
-                                        .bg(rgb(EDITOR_BACKGROUND))
+                                        .bg(theme.background)
                                         .when(
                                             app.model.vim_enabled() && app.vim.mode != Mode::Insert,
                                             |pane| pane.key_context("Vim"),
@@ -324,7 +321,7 @@ impl Render for AppView {
                                 .size(px(600.))
                                 .size_range(px(PANE_MIN_WIDTH)..px(PANE_MAX_WIDTH))
                                 .child(
-                                    div().size_full().bg(rgb(PANEL_BACKGROUND)).child(
+                                    div().size_full().bg(theme.sidebar).child(
                                         div().size_full().p_6().child(
                                             TextView::new(app.preview.entity())
                                                 .scrollable(true)
@@ -365,7 +362,7 @@ fn status_bar(app: &AppView, cx: &mut Context<AppView>) -> AnyElement {
         .items_center()
         .justify_between()
         .px_3()
-        .bg(rgb(PANEL_BACKGROUND))
+        .bg(theme.sidebar)
         .border_t_1()
         .border_color(theme.border)
         .font_family(theme.mono_font_family.clone())
