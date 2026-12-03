@@ -37,6 +37,20 @@ pub fn expressions(source: &str) -> Vec<Request> {
     requests
 }
 
+/// The source and mode of a maths node, or `None` for any other node.
+///
+/// The compiler and the preview plugin share this, so they agree on what is
+/// maths and on the trimmed source used for the cache key.
+pub(crate) fn math_node(node: &markdown_ast::Node) -> Option<(&str, bool)> {
+    let (value, display) = match node {
+        markdown_ast::Node::Math(math) => (math.value.as_str(), true),
+        markdown_ast::Node::InlineMath(math) => (math.value.as_str(), false),
+        _ => return None,
+    };
+    let source = value.trim();
+    (!source.is_empty()).then_some((source, display))
+}
+
 fn collect_maths(
     node: &markdown_ast::Node,
     requests: &mut Vec<Request>,
@@ -44,23 +58,14 @@ fn collect_maths(
 ) {
     // Walk the whole tree: maths can sit in headings, lists, quotes and table
     // cells as well as top-level paragraphs.
-    let maths = match node {
-        markdown_ast::Node::Math(math) => Some((math.value.as_str(), true)),
-        markdown_ast::Node::InlineMath(math) => Some((math.value.as_str(), false)),
-        _ => None,
-    };
-
-    if let Some((value, display)) = maths {
-        let source = value.trim();
-        if !source.is_empty() {
-            let key = cache_key(source, display);
-            if seen.insert(key.clone()) {
-                requests.push(Request {
-                    key,
-                    source: source.to_owned(),
-                    display,
-                });
-            }
+    if let Some((source, display)) = math_node(node) {
+        let key = cache_key(source, display);
+        if seen.insert(key.clone()) {
+            requests.push(Request {
+                key,
+                source: source.to_owned(),
+                display,
+            });
         }
     }
 

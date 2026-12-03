@@ -10,7 +10,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use super::cache::{MathCache, MathResult};
-use super::extract::cache_key;
+use super::extract::{cache_key, math_node};
 
 /// Inline formulas are compiled at a reference size and scaled to the text
 /// they sit in, so the same SVG works at any font size.
@@ -94,18 +94,8 @@ impl MarkdownPlugin for MathPlugin {
         node: &markdown_ast::Node,
         _cx: &MarkdownParseContext<'_>,
     ) -> Option<MarkdownNode> {
-        let (value, display) = match node {
-            markdown_ast::Node::Math(math) => (math.value.as_str(), true),
-            markdown_ast::Node::InlineMath(math) => (math.value.as_str(), false),
-            _ => return None,
-        };
-
+        let (source, display) = math_node(node)?;
         if display != self.display {
-            return None;
-        }
-
-        let source = value.trim();
-        if source.is_empty() {
             return None;
         }
 
