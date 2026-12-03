@@ -76,6 +76,7 @@ pub enum Effect {
 }
 
 /// The application model.
+#[derive(Default)]
 pub struct Model {
     source: String,
     cursor: usize,
@@ -95,26 +96,6 @@ pub struct Model {
     /// An editor offset requested by a preview scroll. The editor applies it
     /// after a layout, so the next notification is not a user scroll.
     pending_editor_scroll: Option<f32>,
-}
-
-impl Default for Model {
-    fn default() -> Self {
-        Self {
-            source: String::new(),
-            cursor: 0,
-            cache: MathCache::default(),
-            errors: Vec::new(),
-            error_expanded: false,
-            vim_enabled: false,
-            maths: Vec::new(),
-            generation: 0,
-            last_edit: None,
-            last_editor_scroll: 0.,
-            last_preview_scroll: 0.,
-            last_preview_extent: 0.,
-            pending_editor_scroll: None,
-        }
-    }
 }
 
 impl Model {
