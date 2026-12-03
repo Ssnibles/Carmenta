@@ -40,6 +40,9 @@ pub struct AppView {
     compiler: Arc<Mutex<math::Compiler>>,
     /// Modal state for the optional Vim-like key layer.
     pub(crate) vim: Vim,
+    /// The pending debounce and compile. Replacing it cancels the previous
+    /// one, so only the latest edit reaches the compiler.
+    compile_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -110,6 +113,7 @@ impl AppView {
             extensions,
             compiler: Arc::new(Mutex::new(math::Compiler::new())),
             vim: Vim::default(),
+            compile_task: None,
             _subscriptions: vec![edits, editor_notify, preview_notify],
         };
 
@@ -225,7 +229,10 @@ impl AppView {
     fn compile(&mut self, generation: u64, requests: Vec<math::Request>, cx: &mut Context<Self>) {
         let colour = math::hex(cx.theme().foreground);
         let compiler = self.compiler.clone();
-        cx.spawn(async move |this, cx| {
+        // Assigning drops the previous handle, which cancels its timer. Without
+        // this, every keystroke in a formula would queue a compile on the
+        // shared compiler and the newest result would land last.
+        self.compile_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DEBOUNCE).await;
             let results = cx
                 .background_executor()
@@ -247,8 +254,7 @@ impl AppView {
                 );
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     /// `reveal_range` indexes rendered text, so the caret's source line is
