@@ -114,7 +114,8 @@ borrowing the editor during an update.
 | `src/math/compiler.rs` | bundled Typst engine, document wrapper and SVG export | you change Typst setup, sizes or margins |
 | `src/math/plugin.rs` | Markdown block and inline maths rendering | you change how formulas are drawn |
 | `src/completion.rs` | completion source, context detection and frizbee matching | you change when or how completion works |
-| `src/completion/data.rs` | static `#` commands and Markdown snippets | you add a command or Markdown snippet |
+| `src/completion/snippets.rs` | loads and resolves snippets from the data file | you change how snippets are loaded |
+| `src/completion/snippets.toml` | `#` commands and Markdown snippets, with `<|>` for the caret | you add a command or snippet |
 | `src/welcome.md` | the document the app opens | you want a different startup document |
 | `tests/fixtures/preview.md` | parser and completion fixture | you add test cases |
 | `shell.nix` | development shell with the runtime libraries | the Linux dependency set changes |
@@ -193,9 +194,9 @@ which source applies:
 
 Typst maths names are generated from the bundled Typst library's `math` module,
 not from a hand-maintained symbol list. This is the same namespace tinymist
-exposes. `data.rs` keeps the short `#` command list and the Markdown snippets. The math
-scanner is the only context switch; Markdown snippets are not filtered by
-line position.
+exposes. `snippets.toml` keeps the short `#` command list and the Markdown
+snippets, and `snippets.rs` loads it once. The math scanner is the only context
+switch; Markdown snippets are not filtered by line position.
 
 `math_mode_at` is a small scanner rather than a full parse, because completion
 has to work while a formula is still open. It skips fenced code, inline code
@@ -204,6 +205,12 @@ and escaped dollars. `let_names` reads `#let name` definitions from the source.
 `frizbee` ranks the candidates against the current word. The accepted item uses
 a text edit, not `insert_text`, so `h1` replaces the query with `# ` and `#so`
 becomes `#sol`. An empty result keeps the menu closed.
+
+A snippet may contain `<|>` to choose where the caret lands, for example
+`$$\n<|>\n$$` for a display maths block. Loading replaces it with a zero-width
+marker. When the editor reports the change, `runtime.rs` removes the marker on
+the next tick and puts the caret there, so the model only ever sees the clean
+text. Without a marker the caret lands after the inserted text.
 
 ### Vim mode
 
@@ -269,8 +276,8 @@ after the theme. The divider indicator and error card colours are local to
 
 | task | file |
 | --- | --- |
-| add a `#` command | `src/completion/data.rs`, `TYPST_COMMANDS` |
-| add a Markdown command such as `h1` or `table` | `src/completion/data.rs`, `MARKDOWN_ENTRIES` |
+| add a `#` command | `src/completion/snippets.toml`, `[[typst]]` |
+| add a Markdown command such as `h1` or `table` | `src/completion/snippets.toml`, `[[markdown]]` |
 | change when completion opens or how it matches | `src/completion.rs` |
 | add a GitHub callout type | `src/view.rs`, `preview_extensions` |
 | add a Markdown plugin or custom block | `src/math/plugin.rs`, then `preview_extensions` |
@@ -289,24 +296,34 @@ after the theme. The divider indicator and error card colours are local to
 
 ### Add a completion entry
 
-Edit `src/completion/data.rs`.
+Edit `src/completion/snippets.toml`.
 
-A `#` command uses `entry`:
+A `#` command needs a label and a detail. It inserts its own label:
 
-```rust
-entry("#outline", CompletionItemKind::KEYWORD, "Outline"),
+```toml
+[[typst]]
+label = "#outline"
+detail = "Outline"
 ```
 
-Markdown uses `markdown_entry`. `label` is what the menu shows, `filter` is
-what frizbee matches, and `insert` is what replaces the query on accept:
+A Markdown snippet also sets `insert`. `label` is what the menu shows, `filter`
+(optional) is what frizbee matches, and `insert` is what replaces the query on
+accept:
 
-```rust
-markdown_entry("mathblock", "$$\n\n$$", "Display maths block"),
+```toml
+[[markdown]]
+label = "mathblock"
+insert = "$$\n<|>\n$$"
+detail = "Display maths block"
 ```
+
+`<|>` marks the caret after insertion and is removed from the text. Without it
+the caret lands after the inserted text.
 
 Typst maths names need no entry. They are read from the bundled Typst `math`
 module when the menu first opens. Add a test in `completion.rs` if the entry
-changes context or matching.
+changes context or matching. The snippet tests check that the data file loads,
+that labels are unique and that no snippet has more than one caret.
 
 ### Add a callout
 
@@ -375,7 +392,7 @@ Tests live next to the code:
 - `model::tests`: transitions, stale results, errors and scroll targets
 - `math::extract::tests`: formula extraction and the fixture
 - `math::compiler::tests`: in-process compilation, dimensions and colours
-- `completion::tests`: maths context, Markdown commands and the Typst source
+- `completion::tests`: maths context, Markdown commands, the Typst source and the snippet data
 - `vim::motion::tests`: line, word and column helpers
 - `vim::visual::tests`: selection ranges
 

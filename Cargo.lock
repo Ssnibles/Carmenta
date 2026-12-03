@@ -846,6 +846,8 @@ dependencies = [
  "gpui-pre-reqwest-client",
  "lsp-types",
  "markdown",
+ "serde",
+ "toml 0.8.23",
  "typst",
  "typst-as-lib",
  "typst-layout",

@@ -1,0 +1,288 @@
+# Completion entries.
+#
+# `<|>` marks where the caret lands after insertion. It is removed before the
+# text reaches the editor, so the inserted Markdown has no visible marker.
+# An entry without a marker leaves the caret after the inserted text.
+
+[[typst]]
+label = "#let"
+detail = "Let binding"
+
+[[typst]]
+label = "#set"
+detail = "Set rule"
+
+[[typst]]
+label = "#show"
+detail = "Show rule"
+
+[[typst]]
+label = "#import"
+detail = "Import"
+
+[[typst]]
+label = "#include"
+detail = "Include"
+
+[[typst]]
+label = "#figure"
+detail = "Figure"
+
+[[typst]]
+label = "#table"
+detail = "Table"
+
+[[typst]]
+label = "#image"
+detail = "Image"
+
+[[typst]]
+label = "#link"
+detail = "Link"
+
+[[typst]]
+label = "#text"
+detail = "Text"
+
+[[typst]]
+label = "#rect"
+detail = "Rectangle"
+
+[[typst]]
+label = "#circle"
+detail = "Circle"
+
+[[typst]]
+label = "#line"
+detail = "Line"
+
+[[typst]]
+label = "#grid"
+detail = "Grid"
+
+[[typst]]
+label = "#stack"
+detail = "Stack"
+
+[[typst]]
+label = "#box"
+detail = "Box"
+
+[[typst]]
+label = "#align"
+detail = "Align"
+
+[[typst]]
+label = "#place"
+detail = "Place"
+
+[[typst]]
+label = "#quote"
+detail = "Quote"
+
+[[typst]]
+label = "#raw"
+detail = "Raw text"
+
+[[typst]]
+label = "#context"
+detail = "Context"
+
+[[typst]]
+label = "#counter"
+detail = "Counter"
+
+[[typst]]
+label = "#state"
+detail = "State"
+
+[[typst]]
+label = "#locate"
+detail = "Locate"
+
+[[typst]]
+label = "#measure"
+detail = "Measure"
+
+[[typst]]
+label = "#layout"
+detail = "Layout"
+
+[[typst]]
+label = "#heading"
+detail = "Heading"
+
+[[typst]]
+label = "#list"
+detail = "List"
+
+[[typst]]
+label = "#enum"
+detail = "Enumeration"
+
+[[typst]]
+label = "#terms"
+detail = "Terms"
+
+[[typst]]
+label = "#emph"
+detail = "Emphasis"
+
+[[typst]]
+label = "#strong"
+detail = "Strong"
+
+[[typst]]
+label = "#smallcaps"
+detail = "Small caps"
+
+[[typst]]
+label = "#sub"
+detail = "Subscript"
+
+[[typst]]
+label = "#super"
+detail = "Superscript"
+
+[[typst]]
+label = "#strike"
+detail = "Strikethrough"
+
+[[typst]]
+label = "#highlight"
+detail = "Highlight"
+
+[[markdown]]
+label = "h1"
+insert = "# "
+detail = "Heading 1"
+
+[[markdown]]
+label = "h2"
+insert = "## "
+detail = "Heading 2"
+
+[[markdown]]
+label = "h3"
+insert = "### "
+detail = "Heading 3"
+
+[[markdown]]
+label = "h4"
+insert = "#### "
+detail = "Heading 4"
+
+[[markdown]]
+label = "h5"
+insert = "##### "
+detail = "Heading 5"
+
+[[markdown]]
+label = "h6"
+insert = "###### "
+detail = "Heading 6"
+
+[[markdown]]
+label = "heading"
+insert = "# "
+detail = "Heading"
+
+[[markdown]]
+label = "list"
+insert = "- "
+detail = "Bullet list item"
+
+[[markdown]]
+label = "ulist"
+insert = "- "
+detail = "Bullet list item"
+
+[[markdown]]
+label = "olist"
+insert = "1. "
+detail = "Numbered list item"
+
+[[markdown]]
+label = "numbered"
+insert = "1. "
+detail = "Numbered list item"
+
+[[markdown]]
+label = "task"
+insert = "- [ ] "
+detail = "Task list item"
+
+[[markdown]]
+label = "quote"
+insert = "> "
+detail = "Blockquote"
+
+[[markdown]]
+label = "callout"
+insert = "> [!NOTE]\n> "
+detail = "Note callout"
+
+[[markdown]]
+label = "mathblock"
+insert = "$$\n<|>\n$$"
+detail = "Display maths block"
+
+[[markdown]]
+label = "codeblock"
+insert = "```\n<|>\n```"
+detail = "Fenced code block"
+
+[[markdown]]
+label = "table"
+insert = "| <|> | |\n|---|---|\n| | |\n"
+detail = "Table"
+
+[[markdown]]
+label = "hr"
+insert = "---\n"
+detail = "Horizontal rule"
+
+[[markdown]]
+label = "bold"
+insert = "**<|>**"
+detail = "Bold text"
+
+[[markdown]]
+label = "italic"
+insert = "*<|>*"
+detail = "Italic text"
+
+[[markdown]]
+label = "underline"
+insert = "<u><|></u>"
+detail = "Underlined text"
+
+[[markdown]]
+label = "strike"
+insert = "~~<|>~~"
+detail = "Strikethrough"
+
+[[markdown]]
+label = "highlight"
+insert = "==<|>=="
+detail = "Highlighted text"
+
+[[markdown]]
+label = "inlinemath"
+insert = "$<|> $"
+detail = "Inline maths"
+
+[[markdown]]
+label = "inlinecode"
+insert = "`<|> `"
+detail = "Inline code"
+
+[[markdown]]
+label = "link"
+insert = "[<|>]()"
+detail = "Link"
+
+[[markdown]]
+label = "image"
+insert = "![<|>]()"
+detail = "Image"

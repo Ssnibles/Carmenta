@@ -2,7 +2,7 @@
 //!
 //! gpui-base owns the popup, keyboard handling and selection. This module builds
 //! the candidate list, chooses Typst or Markdown from the cursor context, and
-//! ranks candidates with frizbee. The static entries live in `data`.
+//! ranks candidates with frizbee. The snippets live in `snippets.toml`.
 
 use std::sync::OnceLock;
 
@@ -15,26 +15,27 @@ use lsp_types::{
 };
 use typst::LibraryExt;
 
-mod data;
+mod snippets;
 
-use data::{Entry, MARKDOWN_ENTRIES, TYPST_COMMANDS};
+pub(crate) use snippets::CARET;
+use snippets::catalog;
 
 /// The menu never needs more than this. Typing narrows the list quickly.
 const MAX_ITEMS: usize = 50;
 
 /// A candidate already resolved to owned strings, so it can outlive the
-/// static table and the document's `#let` names.
+/// snippet catalog and the document's `#let` names.
 #[derive(Clone)]
 struct Candidate {
     label: String,
     /// Text frizbee matches against and the menu highlights. It can differ
     /// from the label, for example `sol` for the label `#sol`.
     filter: String,
-    /// Text inserted when the item is accepted. This is the Markdown that a
-    /// command such as `h1` should produce.
+    /// Text inserted when the item is accepted. A snippet's caret marker may
+    /// be present; the runtime removes it and places the caret.
     insert: String,
     kind: CompletionItemKind,
-    detail: &'static str,
+    detail: String,
 }
 
 /// The completion source installed on the editor.
@@ -119,7 +120,7 @@ fn complete(text: &str, offset: usize, trigger: Option<&str>) -> Vec<CompletionI
         .map(|(rank, candidate)| CompletionItem {
             label: candidate.label.clone(),
             kind: Some(candidate.kind),
-            detail: Some(candidate.detail.to_string()),
+            detail: Some(candidate.detail.clone()),
             filter_text: Some(candidate.filter.clone()),
             sort_text: Some(format!("{rank:04}")),
             text_edit: Some(CompletionTextEdit::Edit(TextEdit {
@@ -144,7 +145,7 @@ fn candidates(text: &str, in_math: bool) -> Vec<Candidate> {
                     filter: name.clone(),
                     insert: format!("#{name}"),
                     kind: CompletionItemKind::VARIABLE,
-                    detail: "let",
+                    detail: "let".to_owned(),
                 });
             }
         }
@@ -155,15 +156,15 @@ fn candidates(text: &str, in_math: bool) -> Vec<Candidate> {
             }
         }
 
-        for entry in TYPST_COMMANDS {
-            if seen.insert(entry.label.to_string()) {
-                candidates.push(candidate(entry));
+        for entry in &catalog().typst {
+            if seen.insert(entry.label.clone()) {
+                candidates.push(entry.clone());
             }
         }
     } else {
-        for entry in MARKDOWN_ENTRIES {
-            if seen.insert(entry.label.to_string()) {
-                candidates.push(candidate(entry));
+        for entry in &catalog().markdown {
+            if seen.insert(entry.label.clone()) {
+                candidates.push(entry.clone());
             }
         }
     }
@@ -186,22 +187,12 @@ fn typst_math_candidates() -> &'static [Candidate] {
                 filter: name.to_string(),
                 insert: name.to_string(),
                 kind: CompletionItemKind::FUNCTION,
-                detail: "Typst maths",
+                detail: "Typst maths".to_owned(),
             })
             .collect();
         candidates.sort_by(|left, right| left.label.cmp(&right.label));
         candidates
     })
-}
-
-fn candidate(entry: &Entry) -> Candidate {
-    Candidate {
-        label: entry.label.to_string(),
-        filter: entry.filter.to_string(),
-        insert: entry.insert.to_string(),
-        kind: entry.kind,
-        detail: entry.detail,
-    }
 }
 
 /// Convert a UTF-8 byte offset to the line and UTF-16 column LSP expects.
@@ -333,7 +324,16 @@ fn escaped(text: &str, index: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
+
+    fn inserted(item: &CompletionItem) -> String {
+        let CompletionTextEdit::Edit(edit) = item.text_edit.clone().expect("edit") else {
+            panic!("expected a plain text edit");
+        };
+        edit.new_text
+    }
 
     #[::core::prelude::v1::test]
     fn finds_the_cursor_inside_inline_and_display_maths() {
@@ -378,6 +378,53 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
+    fn snippets_load_from_the_data_file() {
+        let catalog = catalog();
+
+        let command = catalog
+            .typst
+            .iter()
+            .find(|candidate| candidate.label == "#let")
+            .expect("#let");
+        assert_eq!(command.insert, "#let");
+        assert_eq!(command.kind, CompletionItemKind::KEYWORD);
+
+        let mathblock = catalog
+            .markdown
+            .iter()
+            .find(|candidate| candidate.label == "mathblock")
+            .expect("mathblock");
+        assert_eq!(mathblock.kind, CompletionItemKind::SNIPPET);
+        assert_eq!(mathblock.insert.replace(CARET, ""), "$$\n\n$$");
+    }
+
+    #[::core::prelude::v1::test]
+    fn snippet_labels_are_unique() {
+        let catalog = catalog();
+        for list in [&catalog.typst, &catalog.markdown] {
+            let mut seen = HashSet::new();
+            for candidate in list {
+                assert!(
+                    seen.insert(&candidate.label),
+                    "duplicate snippet {}",
+                    candidate.label
+                );
+            }
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn every_snippet_has_at_most_one_caret() {
+        for candidate in catalog().typst.iter().chain(&catalog().markdown) {
+            assert!(
+                candidate.insert.matches(CARET).count() <= 1,
+                "{} has more than one caret",
+                candidate.label
+            );
+        }
+    }
+
+    #[::core::prelude::v1::test]
     fn completes_symbols_and_let_names_inside_maths() {
         let text = "$$\n#let sol = 1\n#so";
         let items = complete(text, text.len(), Some("#so"));
@@ -419,10 +466,7 @@ mod tests {
     fn completes_markdown_commands() {
         let items = complete("h1", 2, Some("h1"));
         let h1 = items.iter().find(|item| item.label == "h1").expect("h1");
-        let CompletionTextEdit::Edit(edit) = h1.text_edit.clone().expect("edit") else {
-            panic!("expected a plain text edit");
-        };
-        assert_eq!(edit.new_text, "# ");
+        assert_eq!(inserted(h1), "# ");
 
         let items = complete("list", 4, Some("list"));
         assert!(items.iter().any(|item| item.label == "list"));
@@ -430,15 +474,27 @@ mod tests {
         let text = "some prose h1";
         let items = complete(text, text.len(), Some("h1"));
         assert!(items.iter().any(|item| item.label == "h1"));
+    }
 
+    #[::core::prelude::v1::test]
+    fn snippets_carry_the_caret_where_the_data_file_says() {
         let items = complete("mathblock", 9, Some("mathblock"));
         let mathblock = items
             .iter()
             .find(|item| item.label == "mathblock")
             .expect("mathblock");
-        let CompletionTextEdit::Edit(edit) = mathblock.text_edit.clone().expect("edit") else {
-            panic!("expected a plain text edit");
-        };
-        assert_eq!(edit.new_text, "$$\n\n$$");
+        let text = inserted(mathblock);
+        assert_eq!(text.replace(CARET, ""), "$$\n\n$$");
+        // After the opening `$$` and newline, on the empty line inside.
+        assert_eq!(text.find(CARET), Some(3));
+
+        let items = complete("inlinemath", 10, Some("inlinemath"));
+        let inline = items
+            .iter()
+            .find(|item| item.label == "inlinemath")
+            .expect("inlinemath");
+        let text = inserted(inline);
+        assert_eq!(text.replace(CARET, ""), "$ $");
+        assert_eq!(text.find(CARET), Some(1));
     }
 }

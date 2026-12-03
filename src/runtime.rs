@@ -17,7 +17,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::completion::TypstCompletion;
+use crate::completion::{CARET, TypstCompletion};
 use crate::math;
 use crate::model::{Effect, Model, Msg, Pane, Scroll};
 use crate::preview::Preview;
@@ -76,12 +76,39 @@ impl AppView {
         let focus = editor.focus_handle(cx);
         window.defer(cx, move |window, cx| focus.focus(window, cx));
 
-        let edits = cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
+        let edits = cx.subscribe_in(
+            &editor,
+            window,
+            |this, editor, event: &InputEvent, window, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
+
                 let (source, cursor) = {
-                    let editor = this.editor.read(cx);
+                    let editor = editor.read(cx);
                     (editor.value().to_string(), editor.cursor())
                 };
+
+                // A completion inserts its snippet with a zero-width caret
+                // marker. Remove it on the next tick, outside this event, so the
+                // model never sees it. The removal emits its own change, which
+                // then dispatches the edit with the caret in place. Removing the
+                // marker is a second edit, so the first undo restores it and
+                // this handler strips it again before the next undo.
+                if source.contains(CARET) {
+                    let editor = editor.clone();
+                    window.defer(cx, move |window, cx| {
+                        let marker = editor.read(cx).value().to_string().find(CARET);
+                        if let Some(marker) = marker {
+                            editor.update(cx, |state, cx| {
+                                state.set_selected_range(marker..marker + CARET.len(), cx);
+                                state.replace("", window, cx);
+                            });
+                        }
+                    });
+                    return;
+                }
+
                 this.dispatch(
                     Msg::Edited {
                         source,
@@ -90,8 +117,8 @@ impl AppView {
                     },
                     cx,
                 );
-            }
-        });
+            },
+        );
 
         // The editor notifies for both caret moves and scrolling. The adapter
         // decides which message to send; the model does not read widgets.
