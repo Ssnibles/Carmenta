@@ -167,8 +167,6 @@ fn callout(title: &'static str, colour: Hsla, cx: &App) -> Div {
         )
 }
 
-/// The preview is virtualised by wrapped rows, so its true scroll extent is
-/// rows × line height. Padding is outside the editor element.
 /// A round indicator that appears on hover and stays put while dragging, so a
 /// drag does not change the divider's shape under the pointer.
 fn resize_appearance() -> ResizeHandleRenderer {

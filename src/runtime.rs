@@ -178,7 +178,7 @@ impl AppView {
     fn run(&mut self, effect: Effect, cx: &mut Context<Self>) {
         match effect {
             Effect::SetPreviewText(source) => self.preview.set_text(&source, cx),
-            Effect::Reveal(cursor) => self.reveal(cursor, cx),
+            Effect::Reveal(cursor) => self.preview.reveal(cursor, cx),
             Effect::InvalidatePreview => self.preview.invalidate(cx),
             Effect::Notify => cx.notify(),
             Effect::Compile {
@@ -194,8 +194,6 @@ impl AppView {
         }
     }
 
-    /// Debounce and compile in the background, then feed the result back as a
-    /// message. The model drops it if a newer edit has happened meanwhile.
     /// The native caret is a thin bar. Hide it in normal and visual modes so
     /// the view can paint a block instead.
     fn update_caret_visibility(&mut self, cx: &mut Context<Self>) {
@@ -227,6 +225,8 @@ impl AppView {
         }
     }
 
+    /// Compile in the background and feed the result back as a message. The
+    /// model drops it if a newer edit has happened meanwhile.
     fn compile(&mut self, generation: u64, requests: Vec<math::Request>, cx: &mut Context<Self>) {
         let colour = math::hex(cx.theme().foreground);
         let compiler = self.compiler.clone();
@@ -256,12 +256,6 @@ impl AppView {
             })
             .ok();
         }));
-    }
-
-    /// `reveal_range` indexes rendered text, so the caret's source line is
-    /// converted first. Nearby lines cover blank lines and markers.
-    fn reveal(&mut self, cursor: usize, cx: &mut Context<Self>) {
-        self.preview.reveal(cursor, cx);
     }
 
     /// The editor notifies for caret movement and for scrolling. A moved caret

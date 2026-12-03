@@ -17,8 +17,8 @@ pub use plugin::MathPlugin;
 use gpui_kit::*;
 
 /// Format an interface colour as the `#rrggbb` Typst accepts.
-pub fn hex(color: Hsla) -> String {
-    let rgba = color.to_rgb();
+pub fn hex(colour: Hsla) -> String {
+    let rgba = colour.to_rgb();
     let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     format!(
         "#{:02x}{:02x}{:02x}",
