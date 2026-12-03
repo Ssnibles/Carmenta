@@ -105,9 +105,11 @@ borrowing the editor during an update.
 | `src/runtime.rs` | GPUI event adapters, effect runners and the compiler task | you wire a message, add an effect or change async work |
 | `src/view.rs` | GPUI element construction, error card, callouts and resize handle | you change layout, chrome or presentation |
 | `src/preview.rs` | preview pane and the seam around `TextViewState` | you change scrolling, reveal or the preview renderer |
-| `src/vim.rs` | Vim-like modes, motions, operators and visual selection | you add or change a modal key binding |
+| `src/vim/mod.rs` | modes, key dispatch, operators and edits | you add or change a modal key binding |
+| `src/vim/motion.rs` | pure line, column and word geometry | you change how a motion lands |
+| `src/vim/visual.rs` | visual selection ranges and multi-range edits | you change how selections are built |
 | `src/math/mod.rs` | maths module facade and colour formatting | you add or re-export a maths component |
-| `src/math/extract.rs` | Markdown AST walk that finds formulas and `#let` names | you change what counts as maths |
+| `src/math/extract.rs` | Markdown AST walk that finds formulas | you change what counts as maths |
 | `src/math/cache.rs` | compiled SVG and error cache | you change cache keys or invalidation |
 | `src/math/compiler.rs` | bundled Typst engine, document wrapper and SVG export | you change Typst setup, sizes or margins |
 | `src/math/plugin.rs` | Markdown block and inline maths rendering | you change how formulas are drawn |
@@ -204,7 +206,7 @@ becomes `#sol`. An empty result keeps the menu closed.
 
 ### Vim mode
 
-The editor has an optional Vim-like layer in `vim.rs`. It is off by default.
+The editor has an optional Vim-like layer in `src/vim/`. It is off by default.
 The checkbox in the status bar, or `ctrl-alt-v`, turns it on. Modes are shown
 in the status bar next to the line and column.
 
@@ -236,8 +238,8 @@ preview counts laid-out blocks:
 
 Two guards prevent feedback:
 
-- `pending_editor_scroll` ignores the editor notification that arrives before a
-  requested offset has been applied by a layout.
+- `ScrollSync::pending_editor` ignores the editor notification that arrives
+  before a requested offset has been applied by a layout.
 - `EDIT_GRACE` stops the editor's caret reveal from dragging the preview. The
   caret reveal handles that instead.
 
@@ -257,8 +259,8 @@ and returns `Notify`.
 
 `main.rs` installs the dark palette and the scrollbar projection. GPUI Kit's
 component theme has its own copy in the Base layer, so scrollbar styling runs
-after the theme. The divider indicator, pane backgrounds and error card colours
-are local to `view.rs`, because they are chrome rather than semantic tokens.
+after the theme. The divider indicator and error card colours are local to
+`view.rs`, because they are chrome rather than semantic tokens.
 
 ## Extending
 
@@ -276,7 +278,7 @@ are local to `view.rs`, because they are chrome rather than semantic tokens.
 | change error text or presentation | `src/model.rs`, `errors_for`/`describe`; `src/view.rs`, `error_card` |
 | add app state, messages or effects | `src/model.rs`, then `src/runtime.rs` |
 | change scroll sync or reveal behaviour | `src/model.rs`, `scrolled`; `src/preview.rs`, `reveal` |
-| add or change a Vim key | `src/vim.rs`, `handle_key` and the mode handlers |
+| add or change a Vim key | `src/vim/mod.rs`, `handle_key` and the mode handlers |
 | change the status bar | `src/view.rs`, `status_bar` |
 | change the split, pane limits or initial sizes | `src/view.rs`, `PANE_*` and the `resizable_panel` calls |
 | change the theme or scrollbar look | `src/main.rs`, `install_theme` and `install_scrollbars` |
@@ -372,7 +374,8 @@ Tests live next to the code:
 - `math::extract::tests`: formula extraction and the fixture
 - `math::compiler::tests`: in-process compilation, dimensions and colours
 - `completion::tests`: maths context, Markdown commands and the Typst source
-- `vim::tests`: line, word and visual selection helpers
+- `vim::motion::tests`: line, word and column helpers
+- `vim::visual::tests`: selection ranges
 
 The fixture is used by the app and by the parser and completion tests. If you
 add or remove maths in `tests/fixtures/preview.md`, update the count in
